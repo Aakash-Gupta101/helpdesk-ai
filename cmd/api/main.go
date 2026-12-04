@@ -44,6 +44,7 @@ func run() error {
 		Auth:    service.NewAuthService(store, tokens),
 		Users:   users,
 		Tickets: service.NewTicketService(store),
+		KB:      service.NewKBService(store),
 	})
 
 	log.Info("listening", zap.String("port", cfg.Port))

@@ -42,6 +42,7 @@ func newTestApp(t *testing.T) *testApp {
 		Auth:    service.NewAuthService(store, tokens),
 		Users:   users,
 		Tickets: service.NewTicketService(store),
+		KB:      service.NewKBService(store),
 	})
 	return &testApp{t: t, router: router, store: store}
 }

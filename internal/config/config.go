@@ -6,6 +6,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/joho/godotenv"
 )
@@ -20,6 +21,7 @@ type Config struct {
 	LLMAPIKey     string
 	LLMModel      string
 	TriageWorkers int
+	TriageTimeout time.Duration // per ticket; course default 90s
 
 	CORSAllowedOrigins  []string
 	RateLimitPerMin     int
@@ -44,6 +46,9 @@ func Load() (Config, error) {
 
 	var err error
 	if cfg.TriageWorkers, err = intEnv("TRIAGE_WORKERS", 1); err != nil {
+		return Config{}, err
+	}
+	if cfg.TriageTimeout, err = durationEnv("TRIAGE_TIMEOUT", 90*time.Second); err != nil {
 		return Config{}, err
 	}
 	if cfg.RateLimitPerMin, err = intEnv("RATE_LIMIT_PER_MIN", 100); err != nil {
@@ -82,6 +87,18 @@ func intEnv(key string, fallback int) (int, error) {
 		return 0, fmt.Errorf("%s must be a number, got %q", key, v)
 	}
 	return n, nil
+}
+
+func durationEnv(key string, fallback time.Duration) (time.Duration, error) {
+	v := os.Getenv(key)
+	if v == "" {
+		return fallback, nil
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d <= 0 {
+		return 0, fmt.Errorf("%s must be a duration like 90s or 3m, got %q", key, v)
+	}
+	return d, nil
 }
 
 func splitList(s string) []string {

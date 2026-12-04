@@ -19,11 +19,26 @@ type TicketFilter struct {
 	Limit      int
 }
 
+// SimilarTicket is a past ticket the triage agent can learn from.
+type SimilarTicket struct {
+	ID         uint
+	Subject    string
+	Category   model.Category
+	Priority   model.Priority
+	StaffReply string // first public staff reply; empty if none
+}
+
+// ticketDocument must match the GIN index expression in migration 0003.
+const ticketDocument = "to_tsvector('english', t.subject || ' ' || t.body)"
+
 type TicketRepository interface {
 	Create(ctx context.Context, ticket *model.Ticket) error
 	GetByID(ctx context.Context, id uint) (*model.Ticket, error)
 	Update(ctx context.Context, ticket *model.Ticket) error
 	List(ctx context.Context, filter TicketFilter) ([]model.Ticket, int64, error)
+	// SearchSimilar finds resolved or closed tickets matching query, best match first,
+	// leaving out the ticket being triaged.
+	SearchSimilar(ctx context.Context, excludeID uint, query string, limit int) ([]SimilarTicket, error)
 }
 
 type ticketRepository struct {
@@ -75,4 +90,27 @@ func (r *ticketRepository) List(ctx context.Context, f TicketFilter) ([]model.Ti
 		Limit(f.Limit).
 		Find(&tickets).Error
 	return tickets, total, err
+}
+
+func (r *ticketRepository) SearchSimilar(ctx context.Context, excludeID uint, query string, limit int) ([]SimilarTicket, error) {
+	results := []SimilarTicket{}
+	err := r.db.WithContext(ctx).Raw(`
+		SELECT t.id, t.subject, t.category, t.priority,
+		       COALESCE((
+		           SELECT m.body
+		           FROM messages m
+		           JOIN users u ON u.id = m.author_id
+		           WHERE m.ticket_id = t.id AND m.internal = false AND u.role IN ('staff', 'admin')
+		           ORDER BY m.created_at, m.id
+		           LIMIT 1
+		       ), '') AS staff_reply
+		FROM tickets t
+		WHERE t.status IN ('resolved', 'closed')
+		  AND t.id <> ?
+		  AND `+ticketDocument+` @@ plainto_tsquery('english', ?)
+		ORDER BY ts_rank(`+ticketDocument+`, plainto_tsquery('english', ?)) DESC
+		LIMIT ?`,
+		excludeID, query, query, limit,
+	).Scan(&results).Error
+	return results, err
 }

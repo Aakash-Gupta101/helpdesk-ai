@@ -18,6 +18,7 @@ type Deps struct {
 	Auth    *service.AuthService
 	Users   *service.UserService
 	Tickets *service.TicketService
+	KB      *service.KBService
 }
 
 func NewRouter(d Deps) *gin.Engine {
@@ -34,6 +35,7 @@ func NewRouter(d Deps) *gin.Engine {
 	})
 
 	requireAuth := middleware.RequireAuth(d.Tokens)
+	staffOnly := middleware.RequireRole(model.RoleStaff, model.RoleAdmin)
 	adminOnly := middleware.RequireRole(model.RoleAdmin)
 
 	api := r.Group("/api/v1")
@@ -53,6 +55,14 @@ func NewRouter(d Deps) *gin.Engine {
 	tickets.GET("/:id", ticketH.get)
 	tickets.POST("/:id/messages", ticketH.addMessage)
 	tickets.PATCH("/:id", ticketH.update) // staff; customers may only close their own
+
+	kbH := NewKBHandler(d.KB)
+	kb := api.Group("/kb", requireAuth, staffOnly) // staff read, admin write
+	kb.GET("", kbH.list)
+	kb.GET("/:id", kbH.get)
+	kb.POST("", adminOnly, kbH.create)
+	kb.PUT("/:id", adminOnly, kbH.update)
+	kb.DELETE("/:id", adminOnly, kbH.delete)
 
 	adminH := NewAdminHandler(d.Users)
 	admin := api.Group("/admin", requireAuth, adminOnly)
