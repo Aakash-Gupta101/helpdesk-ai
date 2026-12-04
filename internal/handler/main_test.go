@@ -24,11 +24,26 @@ func TestMain(m *testing.M) {
 	os.Exit(testdb.Run(m))
 }
 
+// fakeQueue stands in for the triage pool: it records queued IDs and never runs the AI.
+type fakeQueue struct {
+	ids  []uint
+	full bool
+}
+
+func (q *fakeQueue) Enqueue(id uint) bool {
+	if q.full {
+		return false
+	}
+	q.ids = append(q.ids, id)
+	return true
+}
+
 // testApp is the full HTTP API on a real test database.
 type testApp struct {
 	t      *testing.T
 	router *gin.Engine
 	store  *repository.Store
+	queue  *fakeQueue
 }
 
 func newTestApp(t *testing.T) *testApp {
@@ -36,15 +51,18 @@ func newTestApp(t *testing.T) *testApp {
 	store := repository.NewStore(testdb.Open(t))
 	tokens := service.NewTokenManager("test-secret-that-is-at-least-32-characters")
 	users := service.NewUserService(store)
+	queue := &fakeQueue{}
 	router := NewRouter(Deps{
 		Log:     zap.NewNop(),
 		Tokens:  tokens,
 		Auth:    service.NewAuthService(store, tokens),
 		Users:   users,
-		Tickets: service.NewTicketService(store),
+		Tickets: service.NewTicketService(store, queue),
 		KB:      service.NewKBService(store),
+		Drafts:  service.NewDraftService(store, queue),
+		Stats:   service.NewStatsService(store),
 	})
-	return &testApp{t: t, router: router, store: store}
+	return &testApp{t: t, router: router, store: store, queue: queue}
 }
 
 // do sends a request; body is encoded as JSON when not nil.

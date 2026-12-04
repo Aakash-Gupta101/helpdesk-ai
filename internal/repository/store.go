@@ -35,6 +35,8 @@ type Store struct {
 	Tickets  TicketRepository
 	Messages MessageRepository
 	KB       KBRepository
+	Drafts   DraftRepository
+	Stats    StatsRepository
 }
 
 func NewStore(db *gorm.DB) *Store {
@@ -45,6 +47,8 @@ func NewStore(db *gorm.DB) *Store {
 		Tickets:  &ticketRepository{db: db},
 		Messages: &messageRepository{db: db},
 		KB:       &kbRepository{db: db},
+		Drafts:   &draftRepository{db: db},
+		Stats:    &statsRepository{db: db},
 	}
 }
 

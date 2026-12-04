@@ -5,11 +5,15 @@ import (
 	"errors"
 	"testing"
 
+	"gorm.io/gorm"
+
 	"github.com/Aakash-Gupta101/helpdesk-ai/internal/model"
 	"github.com/Aakash-Gupta101/helpdesk-ai/internal/repository"
+	"github.com/Aakash-Gupta101/helpdesk-ai/internal/testdb"
 )
 
 type ticketFixture struct {
+	db      *gorm.DB
 	store   *repository.Store
 	svc     *TicketService
 	alice   model.Actor // customer
@@ -20,13 +24,15 @@ type ticketFixture struct {
 
 func newTicketFixture(t *testing.T) *ticketFixture {
 	t.Helper()
-	store := newStore(t)
+	db := testdb.Open(t)
+	store := repository.NewStore(db)
 	alice := createUser(t, store, "alice@example.com", model.RoleCustomer)
 	bob := createUser(t, store, "bob@example.com", model.RoleCustomer)
 	staff := createUser(t, store, "staff@example.com", model.RoleStaff)
 	return &ticketFixture{
+		db:      db,
 		store:   store,
-		svc:     NewTicketService(store),
+		svc:     NewTicketService(store, &fakeQueue{}),
 		alice:   model.Actor{UserID: alice.ID, Role: model.RoleCustomer},
 		bob:     model.Actor{UserID: bob.ID, Role: model.RoleCustomer},
 		staff:   model.Actor{UserID: staff.ID, Role: model.RoleStaff},

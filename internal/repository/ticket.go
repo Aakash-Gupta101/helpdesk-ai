@@ -39,6 +39,13 @@ type TicketRepository interface {
 	// SearchSimilar finds resolved or closed tickets matching query, best match first,
 	// leaving out the ticket being triaged.
 	SearchSimilar(ctx context.Context, excludeID uint, query string, limit int) ([]SimilarTicket, error)
+
+	SetTriageStatus(ctx context.Context, id uint, status model.TriageStatus) error
+	// ClaimTriage sets triage_status to pending unless it already is. It
+	// returns false when triage is already pending, so a ticket is never
+	// queued twice at the same time.
+	ClaimTriage(ctx context.Context, id uint) (bool, error)
+	PendingTriageIDs(ctx context.Context) ([]uint, error)
 }
 
 type ticketRepository struct {
@@ -113,4 +120,24 @@ func (r *ticketRepository) SearchSimilar(ctx context.Context, excludeID uint, qu
 		excludeID, query, query, limit,
 	).Scan(&results).Error
 	return results, err
+}
+
+func (r *ticketRepository) SetTriageStatus(ctx context.Context, id uint, status model.TriageStatus) error {
+	return r.db.WithContext(ctx).Model(&model.Ticket{}).Where("id = ?", id).Update("triage_status", status).Error
+}
+
+func (r *ticketRepository) ClaimTriage(ctx context.Context, id uint) (bool, error) {
+	result := r.db.WithContext(ctx).Model(&model.Ticket{}).
+		Where("id = ? AND triage_status <> ?", id, model.TriagePending).
+		Update("triage_status", model.TriagePending)
+	return result.RowsAffected == 1, result.Error
+}
+
+func (r *ticketRepository) PendingTriageIDs(ctx context.Context) ([]uint, error) {
+	var ids []uint
+	err := r.db.WithContext(ctx).Model(&model.Ticket{}).
+		Where("triage_status = ?", model.TriagePending).
+		Order("id").
+		Pluck("id", &ids).Error
+	return ids, err
 }

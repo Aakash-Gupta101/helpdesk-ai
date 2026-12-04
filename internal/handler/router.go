@@ -19,6 +19,8 @@ type Deps struct {
 	Users   *service.UserService
 	Tickets *service.TicketService
 	KB      *service.KBService
+	Drafts  *service.DraftService
+	Stats   *service.StatsService
 }
 
 func NewRouter(d Deps) *gin.Engine {
@@ -56,6 +58,12 @@ func NewRouter(d Deps) *gin.Engine {
 	tickets.POST("/:id/messages", ticketH.addMessage)
 	tickets.PATCH("/:id", ticketH.update) // staff; customers may only close their own
 
+	draftH := NewDraftHandler(d.Drafts)
+	tickets.GET("/:id/ai-draft", staffOnly, draftH.latest)
+	tickets.POST("/:id/ai-draft/approve", staffOnly, draftH.approve)
+	tickets.POST("/:id/ai-draft/reject", staffOnly, draftH.reject)
+	tickets.POST("/:id/triage", staffOnly, draftH.retriage)
+
 	kbH := NewKBHandler(d.KB)
 	kb := api.Group("/kb", requireAuth, staffOnly) // staff read, admin write
 	kb.GET("", kbH.list)
@@ -64,10 +72,11 @@ func NewRouter(d Deps) *gin.Engine {
 	kb.PUT("/:id", adminOnly, kbH.update)
 	kb.DELETE("/:id", adminOnly, kbH.delete)
 
-	adminH := NewAdminHandler(d.Users)
+	adminH := NewAdminHandler(d.Users, d.Stats)
 	admin := api.Group("/admin", requireAuth, adminOnly)
 	admin.GET("/users", adminH.listUsers)
 	admin.PATCH("/users/:id/role", adminH.changeRole)
+	admin.GET("/stats", adminH.getStats)
 
 	return r
 }

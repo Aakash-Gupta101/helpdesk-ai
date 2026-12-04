@@ -16,10 +16,20 @@ type roleRequest struct {
 
 type AdminHandler struct {
 	users *service.UserService
+	stats *service.StatsService
 }
 
-func NewAdminHandler(users *service.UserService) *AdminHandler {
-	return &AdminHandler{users: users}
+func NewAdminHandler(users *service.UserService, stats *service.StatsService) *AdminHandler {
+	return &AdminHandler{users: users, stats: stats}
+}
+
+func (h *AdminHandler) getStats(c *gin.Context) {
+	stats, err := h.stats.Get(c.Request.Context())
+	if err != nil {
+		respondServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, stats)
 }
 
 func (h *AdminHandler) listUsers(c *gin.Context) {

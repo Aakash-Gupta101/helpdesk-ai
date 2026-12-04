@@ -9,6 +9,9 @@ var (
 	ErrEmailTaken         = errors.New("email already registered")
 	ErrForbidden          = errors.New("forbidden")
 	ErrTicketClosed       = errors.New("ticket is closed")
+	ErrDraftNotPending    = errors.New("draft is not waiting for review")
+	ErrTriageRunning      = errors.New("triage is already running for this ticket")
+	ErrQueueFull          = errors.New("triage queue is full, try again later")
 )
 
 // ValidationError is a rule broken by the request data, such as an assignee

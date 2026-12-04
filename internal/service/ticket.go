@@ -15,13 +15,20 @@ const (
 	maxPageSize     = 100
 )
 
+// Enqueuer hands a ticket to the background triage pool. Enqueue must
+// never block; it returns false if the ticket could not be queued.
+type Enqueuer interface {
+	Enqueue(ticketID uint) bool
+}
+
 type TicketService struct {
 	store *repository.Store
+	queue Enqueuer
 	now   func() time.Time
 }
 
-func NewTicketService(store *repository.Store) *TicketService {
-	return &TicketService{store: store, now: time.Now}
+func NewTicketService(store *repository.Store, queue Enqueuer) *TicketService {
+	return &TicketService{store: store, queue: queue, now: time.Now}
 }
 
 type CreateTicketInput struct {
@@ -29,7 +36,8 @@ type CreateTicketInput struct {
 	Body    string
 }
 
-// Create raises a new ticket for the customer in the token.
+// Create raises a new ticket for the customer in the token and queues it
+// for AI triage. It returns at once: the request never waits for the model.
 func (s *TicketService) Create(ctx context.Context, actor model.Actor, in CreateTicketInput) (*model.Ticket, error) {
 	subject, body := strings.TrimSpace(in.Subject), strings.TrimSpace(in.Body)
 	if subject == "" {
@@ -49,6 +57,14 @@ func (s *TicketService) Create(ctx context.Context, actor model.Actor, in Create
 	}
 	if err := s.store.Tickets.Create(ctx, ticket); err != nil {
 		return nil, err
+	}
+	if !s.queue.Enqueue(ticket.ID) {
+		// Queue full: the ticket is still saved. Mark triage failed so
+		// staff can see it and re-run triage later.
+		ticket.TriageStatus = model.TriageFailed
+		if err := s.store.Tickets.SetTriageStatus(ctx, ticket.ID, model.TriageFailed); err != nil {
+			return nil, err
+		}
 	}
 	return ticket, nil
 }

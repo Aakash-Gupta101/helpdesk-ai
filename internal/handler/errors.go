@@ -52,8 +52,12 @@ func respondServiceError(c *gin.Context, err error) {
 	case errors.Is(err, service.ErrForbidden):
 		respondError(c, http.StatusForbidden, "forbidden", "you do not have access to this action", nil)
 	case errors.Is(err, service.ErrEmailTaken),
-		errors.Is(err, service.ErrTicketClosed):
+		errors.Is(err, service.ErrTicketClosed),
+		errors.Is(err, service.ErrDraftNotPending),
+		errors.Is(err, service.ErrTriageRunning):
 		respondError(c, http.StatusConflict, "conflict", err.Error(), nil)
+	case errors.Is(err, service.ErrQueueFull):
+		respondError(c, http.StatusServiceUnavailable, "queue_full", err.Error(), nil)
 	default:
 		middleware.LoggerFrom(c).Error("request failed", zap.Error(err))
 		respondError(c, http.StatusInternalServerError, "internal_error", "internal server error", nil)

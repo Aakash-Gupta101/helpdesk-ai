@@ -47,3 +47,17 @@ var password1Hash = func() func(t *testing.T) string {
 		return hash
 	}
 }()
+
+// fakeQueue stands in for the triage pool.
+type fakeQueue struct {
+	ids  []uint
+	full bool
+}
+
+func (q *fakeQueue) Enqueue(id uint) bool {
+	if q.full {
+		return false
+	}
+	q.ids = append(q.ids, id)
+	return true
+}
