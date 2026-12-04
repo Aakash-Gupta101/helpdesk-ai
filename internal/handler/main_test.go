@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"sync"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -36,10 +37,11 @@ func newTestApp(t *testing.T) *testApp {
 	tokens := service.NewTokenManager("test-secret-that-is-at-least-32-characters")
 	users := service.NewUserService(store)
 	router := NewRouter(Deps{
-		Log:    zap.NewNop(),
-		Tokens: tokens,
-		Auth:   service.NewAuthService(store, tokens),
-		Users:  users,
+		Log:     zap.NewNop(),
+		Tokens:  tokens,
+		Auth:    service.NewAuthService(store, tokens),
+		Users:   users,
+		Tickets: service.NewTicketService(store),
 	})
 	return &testApp{t: t, router: router, store: store}
 }
@@ -66,11 +68,7 @@ func (a *testApp) do(method, path, token string, body any) *httptest.ResponseRec
 // user creates an account with password "password1" and returns it with an access token.
 func (a *testApp) user(email string, role model.Role) (*model.User, string) {
 	a.t.Helper()
-	hash, err := service.HashPassword("password1")
-	if err != nil {
-		a.t.Fatal(err)
-	}
-	u := &model.User{Name: "Test " + string(role), Email: email, PasswordHash: hash, Role: role}
+	u := &model.User{Name: "Test " + string(role), Email: email, PasswordHash: password1Hash(a.t), Role: role}
 	if err := a.store.Users.Create(context.Background(), u); err != nil {
 		a.t.Fatal(err)
 	}
@@ -102,3 +100,19 @@ type errorBody struct {
 	Message string            `json:"message"`
 	Details map[string]string `json:"details"`
 }
+
+// bcrypt is slow on purpose (even more under -race), so the hash of
+// "password1" is computed once and shared by every test user.
+var password1Hash = func() func(t *testing.T) string {
+	var once sync.Once
+	var hash string
+	var err error
+	return func(t *testing.T) string {
+		t.Helper()
+		once.Do(func() { hash, err = service.HashPassword("password1") })
+		if err != nil {
+			t.Fatal(err)
+		}
+		return hash
+	}
+}()

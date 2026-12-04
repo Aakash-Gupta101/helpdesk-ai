@@ -39,10 +39,11 @@ func run() error {
 	tokens := service.NewTokenManager(cfg.JWTSecret)
 	users := service.NewUserService(store)
 	router := handler.NewRouter(handler.Deps{
-		Log:    log,
-		Tokens: tokens,
-		Auth:   service.NewAuthService(store, tokens),
-		Users:  users,
+		Log:     log,
+		Tokens:  tokens,
+		Auth:    service.NewAuthService(store, tokens),
+		Users:   users,
+		Tickets: service.NewTicketService(store),
 	})
 
 	log.Info("listening", zap.String("port", cfg.Port))

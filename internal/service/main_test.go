@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"os"
+	"sync"
 	"testing"
 
 	"github.com/Aakash-Gupta101/helpdesk-ai/internal/model"
@@ -24,13 +25,25 @@ func newStore(t *testing.T) *repository.Store {
 // createUser inserts a user straight into the database with password "password1".
 func createUser(t *testing.T, store *repository.Store, email string, role model.Role) *model.User {
 	t.Helper()
-	hash, err := HashPassword("password1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	u := &model.User{Name: "Test " + string(role), Email: email, PasswordHash: hash, Role: role}
+	u := &model.User{Name: "Test " + string(role), Email: email, PasswordHash: password1Hash(t), Role: role}
 	if err := store.Users.Create(context.Background(), u); err != nil {
 		t.Fatalf("create user: %v", err)
 	}
 	return u
 }
+
+// bcrypt is slow on purpose (even more under -race), so the hash of
+// "password1" is computed once and shared by every test user.
+var password1Hash = func() func(t *testing.T) string {
+	var once sync.Once
+	var hash string
+	var err error
+	return func(t *testing.T) string {
+		t.Helper()
+		once.Do(func() { hash, err = HashPassword("password1") })
+		if err != nil {
+			t.Fatal(err)
+		}
+		return hash
+	}
+}()

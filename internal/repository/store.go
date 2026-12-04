@@ -29,16 +29,20 @@ func Connect(databaseURL string) (*gorm.DB, error) {
 // Store groups every repository. Services use it so they can run
 // several repository calls inside one database transaction.
 type Store struct {
-	db     *gorm.DB
-	Users  UserRepository
-	Tokens TokenRepository
+	db       *gorm.DB
+	Users    UserRepository
+	Tokens   TokenRepository
+	Tickets  TicketRepository
+	Messages MessageRepository
 }
 
 func NewStore(db *gorm.DB) *Store {
 	return &Store{
-		db:     db,
-		Users:  &userRepository{db: db},
-		Tokens: &tokenRepository{db: db},
+		db:       db,
+		Users:    &userRepository{db: db},
+		Tokens:   &tokenRepository{db: db},
+		Tickets:  &ticketRepository{db: db},
+		Messages: &messageRepository{db: db},
 	}
 }
 

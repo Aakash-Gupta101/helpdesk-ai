@@ -13,10 +13,11 @@ import (
 
 // Deps is everything the router needs. main.go builds it.
 type Deps struct {
-	Log    *zap.Logger
-	Tokens middleware.TokenParser
-	Auth   *service.AuthService
-	Users  *service.UserService
+	Log     *zap.Logger
+	Tokens  middleware.TokenParser
+	Auth    *service.AuthService
+	Users   *service.UserService
+	Tickets *service.TicketService
 }
 
 func NewRouter(d Deps) *gin.Engine {
@@ -44,6 +45,14 @@ func NewRouter(d Deps) *gin.Engine {
 	auth.POST("/refresh", authH.refresh)
 	auth.POST("/logout", authH.logout)
 	auth.GET("/me", requireAuth, authH.me)
+
+	ticketH := NewTicketHandler(d.Tickets)
+	tickets := api.Group("/tickets", requireAuth)
+	tickets.POST("", middleware.RequireRole(model.RoleCustomer), ticketH.create)
+	tickets.GET("", ticketH.list)
+	tickets.GET("/:id", ticketH.get)
+	tickets.POST("/:id/messages", ticketH.addMessage)
+	tickets.PATCH("/:id", ticketH.update) // staff; customers may only close their own
 
 	adminH := NewAdminHandler(d.Users)
 	admin := api.Group("/admin", requireAuth, adminOnly)

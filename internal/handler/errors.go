@@ -51,7 +51,8 @@ func respondServiceError(c *gin.Context, err error) {
 		respondError(c, http.StatusUnauthorized, "invalid_token", err.Error(), nil)
 	case errors.Is(err, service.ErrForbidden):
 		respondError(c, http.StatusForbidden, "forbidden", "you do not have access to this action", nil)
-	case errors.Is(err, service.ErrEmailTaken):
+	case errors.Is(err, service.ErrEmailTaken),
+		errors.Is(err, service.ErrTicketClosed):
 		respondError(c, http.StatusConflict, "conflict", err.Error(), nil)
 	default:
 		middleware.LoggerFrom(c).Error("request failed", zap.Error(err))

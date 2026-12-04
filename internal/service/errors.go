@@ -8,6 +8,7 @@ var (
 	ErrInvalidToken       = errors.New("invalid or expired token")
 	ErrEmailTaken         = errors.New("email already registered")
 	ErrForbidden          = errors.New("forbidden")
+	ErrTicketClosed       = errors.New("ticket is closed")
 )
 
 // ValidationError is a rule broken by the request data, such as an assignee
