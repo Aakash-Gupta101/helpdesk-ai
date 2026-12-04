@@ -1,0 +1,54 @@
+package handler
+
+import (
+	"net/http"
+
+	"github.com/gin-gonic/gin"
+	"go.uber.org/zap"
+
+	"github.com/Aakash-Gupta101/helpdesk-ai/internal/middleware"
+	"github.com/Aakash-Gupta101/helpdesk-ai/internal/model"
+	"github.com/Aakash-Gupta101/helpdesk-ai/internal/service"
+)
+
+// Deps is everything the router needs. main.go builds it.
+type Deps struct {
+	Log    *zap.Logger
+	Tokens middleware.TokenParser
+	Auth   *service.AuthService
+	Users  *service.UserService
+}
+
+func NewRouter(d Deps) *gin.Engine {
+	useJSONFieldNames()
+
+	r := gin.New()
+	r.Use(gin.Recovery(), middleware.WithLogger(d.Log))
+	r.NoRoute(func(c *gin.Context) {
+		respondError(c, http.StatusNotFound, "not_found", "route not found", nil)
+	})
+
+	r.GET("/healthz", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"status": "ok"})
+	})
+
+	requireAuth := middleware.RequireAuth(d.Tokens)
+	adminOnly := middleware.RequireRole(model.RoleAdmin)
+
+	api := r.Group("/api/v1")
+
+	authH := NewAuthHandler(d.Auth, d.Users)
+	auth := api.Group("/auth")
+	auth.POST("/register", authH.register)
+	auth.POST("/login", authH.login)
+	auth.POST("/refresh", authH.refresh)
+	auth.POST("/logout", authH.logout)
+	auth.GET("/me", requireAuth, authH.me)
+
+	adminH := NewAdminHandler(d.Users)
+	admin := api.Group("/admin", requireAuth, adminOnly)
+	admin.GET("/users", adminH.listUsers)
+	admin.PATCH("/users/:id/role", adminH.changeRole)
+
+	return r
+}
