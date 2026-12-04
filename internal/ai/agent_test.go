@@ -12,11 +12,13 @@ import (
 type scriptedLLM struct {
 	replies []Message
 	calls   [][]Message
+	tools   []int // how many tools were offered on each call
 	err     error
 }
 
-func (s *scriptedLLM) Chat(_ context.Context, msgs []Message, _ []Tool) (Message, error) {
+func (s *scriptedLLM) Chat(_ context.Context, msgs []Message, tools []Tool) (Message, error) {
 	s.calls = append(s.calls, append([]Message(nil), msgs...))
+	s.tools = append(s.tools, len(tools))
 	if s.err != nil {
 		return Message{}, s.err
 	}
@@ -46,7 +48,7 @@ func TestAgentRunsToolsUntilAnswer(t *testing.T) {
 		toolCall("1", "echo", `{"x":1}`),
 		{Role: RoleAssistant, Content: "done"},
 	}}
-	out, err := NewAgent(llm, 8, nil).Run(context.Background(), []Message{{Role: RoleUser, Content: "go"}}, []ToolSpec{echoTool("echo")})
+	out, err := NewAgent(llm, 8, nil).Run(context.Background(), []Message{{Role: RoleUser, Content: "go"}}, []ToolSpec{echoTool("echo")}, Goal{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +70,7 @@ func TestAgentSendsErrorsBackToModel(t *testing.T) {
 		toolCall("3", "echo", ``), // empty arguments become {}
 		{Role: RoleAssistant, Content: "fixed it"},
 	}}
-	out, err := NewAgent(llm, 8, nil).Run(context.Background(), nil, []ToolSpec{echoTool("echo")})
+	out, err := NewAgent(llm, 8, nil).Run(context.Background(), nil, []ToolSpec{echoTool("echo")}, Goal{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +89,7 @@ func TestAgentStopsRunawayLoop(t *testing.T) {
 		replies = append(replies, toolCall("x", "echo", `{}`))
 	}
 	llm := &scriptedLLM{replies: replies}
-	out, err := NewAgent(llm, 8, nil).Run(context.Background(), nil, []ToolSpec{echoTool("echo")})
+	out, err := NewAgent(llm, 8, nil).Run(context.Background(), nil, []ToolSpec{echoTool("echo")}, Goal{})
 	if !errors.Is(err, ErrTooManySteps) {
 		t.Fatalf("err = %v, want ErrTooManySteps", err)
 	}
@@ -98,7 +100,7 @@ func TestAgentStopsRunawayLoop(t *testing.T) {
 
 func TestAgentModelError(t *testing.T) {
 	llm := &scriptedLLM{err: errors.New("connection refused")}
-	_, err := NewAgent(llm, 8, nil).Run(context.Background(), nil, nil)
+	_, err := NewAgent(llm, 8, nil).Run(context.Background(), nil, nil, Goal{})
 	if err == nil || !strings.Contains(err.Error(), "model call 1: connection refused") {
 		t.Errorf("err = %v", err)
 	}
@@ -111,7 +113,7 @@ func TestStepFromContext(t *testing.T) {
 		return "", nil
 	})
 	llm := &scriptedLLM{replies: []Message{toolCall("1", "step", "{}"), toolCall("2", "step", "{}"), {Content: "end"}}}
-	if _, err := NewAgent(llm, 8, nil).Run(context.Background(), nil, []ToolSpec{tool}); err != nil {
+	if _, err := NewAgent(llm, 8, nil).Run(context.Background(), nil, []ToolSpec{tool}, Goal{}); err != nil {
 		t.Fatal(err)
 	}
 	if len(seen) != 2 || seen[0] != 1 || seen[1] != 2 {
@@ -119,5 +121,54 @@ func TestStepFromContext(t *testing.T) {
 	}
 	if StepFromContext(context.Background()) != 0 {
 		t.Error("empty context should give step 0")
+	}
+}
+
+func TestAgentFinishCheckRemindsModel(t *testing.T) {
+	llm := &scriptedLLM{replies: []Message{
+		{Role: RoleAssistant, Content: "finished early"},
+		toolCall("1", "echo", `{}`),
+		{Role: RoleAssistant, Content: "really done"},
+	}}
+	done := false
+	echo := NewTool("echo", "", nil, func(context.Context, json.RawMessage) (string, error) {
+		done = true
+		return "ok", nil
+	})
+	check := func() string {
+		if !done {
+			return "you forgot echo"
+		}
+		return ""
+	}
+	out, err := NewAgent(llm, 8, nil).Run(context.Background(), nil, []ToolSpec{echo}, Goal{Remind: check})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Answer != "really done" || out.Steps != 3 {
+		t.Errorf("out = %+v", out)
+	}
+	if reminder := llm.calls[1][1]; reminder.Role != RoleUser || reminder.Content != "you forgot echo" {
+		t.Errorf("reminder message = %+v", reminder)
+	}
+}
+
+func TestAgentStopsOfferingToolsWhenDone(t *testing.T) {
+	llm := &scriptedLLM{replies: []Message{
+		toolCall("1", "echo", `{}`),
+		{Role: RoleAssistant, Content: "summary"},
+	}}
+	out, err := NewAgent(llm, 8, nil).Run(context.Background(), nil, []ToolSpec{echoTool("echo")}, Goal{
+		Done:        func() bool { return true },
+		FinalPrompt: "now summarise",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Answer != "summary" || llm.tools[0] != 1 || llm.tools[1] != 0 {
+		t.Errorf("answer %q, tools offered per call %v; want [1 0]", out.Answer, llm.tools)
+	}
+	if last := llm.calls[1][len(llm.calls[1])-1]; last.Role != RoleUser || last.Content != "now summarise" {
+		t.Errorf("final prompt = %+v", last)
 	}
 }

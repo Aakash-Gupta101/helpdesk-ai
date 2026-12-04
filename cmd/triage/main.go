@@ -39,7 +39,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	log, err := zap.NewDevelopment()
+	log, err := zap.NewDevelopment(zap.AddStacktrace(zap.ErrorLevel))
 	if err != nil {
 		return err
 	}

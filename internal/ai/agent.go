@@ -51,6 +51,20 @@ func NewAgent(llm LLM, maxSteps int, log *zap.Logger) *Agent {
 	return &Agent{llm: llm, maxSteps: maxSteps, log: log}
 }
 
+// Goal lets the caller steer the loop. Every field is optional.
+type Goal struct {
+	// Remind runs when the model replies without tool calls. If required
+	// work is missing it returns a reminder, which is sent to the model as a
+	// user message, and the loop goes on (still within maxSteps).
+	Remind func() string
+	// Done runs after each round of tool calls. Once it returns true the
+	// tools are no longer offered, so the model's next reply has to be its
+	// final text answer: it cannot keep calling tools.
+	Done func() bool
+	// FinalPrompt is sent once when Done first becomes true, asking for the answer.
+	FinalPrompt string
+}
+
 type RunResult struct {
 	Answer string // the model's final text reply
 	Steps  int    // how many model calls were made
@@ -60,10 +74,11 @@ type RunResult struct {
 //
 //  1. send the messages and the tool list to the model
 //  2. if the reply asks for tools, run each one and append the results
-//  3. repeat until the model replies with no tool calls
+//  3. repeat until the model replies with no tool calls (and goal.Remind,
+//     if set, has no reminder left)
 //
 // It gives up with ErrTooManySteps after maxSteps model calls.
-func (a *Agent) Run(ctx context.Context, msgs []Message, tools []ToolSpec) (RunResult, error) {
+func (a *Agent) Run(ctx context.Context, msgs []Message, tools []ToolSpec, goal Goal) (RunResult, error) {
 	defs := make([]Tool, 0, len(tools))
 	byName := make(map[string]ToolFunc, len(tools))
 	for _, t := range tools {
@@ -71,20 +86,34 @@ func (a *Agent) Run(ctx context.Context, msgs []Message, tools []ToolSpec) (RunR
 		byName[t.Definition.Function.Name] = t.Run
 	}
 
+	offered := defs // the tools sent with the next call; nil once the goal is done
 	for step := 1; step <= a.maxSteps; step++ {
-		reply, err := a.llm.Chat(ctx, msgs, defs)
+		reply, err := a.llm.Chat(ctx, msgs, offered)
 		if err != nil {
 			return RunResult{Steps: step}, fmt.Errorf("model call %d: %w", step, err)
 		}
 		msgs = append(msgs, reply)
 
 		if len(reply.ToolCalls) == 0 {
+			if goal.Remind != nil {
+				if reminder := goal.Remind(); reminder != "" {
+					a.log.Info("agent reminder", zap.String("reminder", reminder))
+					msgs = append(msgs, Message{Role: RoleUser, Content: reminder})
+					continue
+				}
+			}
 			return RunResult{Answer: reply.Content, Steps: step}, nil
 		}
 		toolCtx := context.WithValue(ctx, stepKey{}, step)
 		for _, call := range reply.ToolCalls {
 			result := a.runTool(toolCtx, byName, call)
 			msgs = append(msgs, Message{Role: RoleTool, ToolCallID: call.ID, Content: result})
+		}
+		if offered != nil && goal.Done != nil && goal.Done() {
+			offered = nil
+			if goal.FinalPrompt != "" {
+				msgs = append(msgs, Message{Role: RoleUser, Content: goal.FinalPrompt})
+			}
 		}
 	}
 	return RunResult{Steps: a.maxSteps}, ErrTooManySteps

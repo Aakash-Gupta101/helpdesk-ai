@@ -54,6 +54,7 @@ func newTestApp(t *testing.T) *testApp {
 	queue := &fakeQueue{}
 	router := NewRouter(Deps{
 		Log:     zap.NewNop(),
+		DB:      store,
 		Tokens:  tokens,
 		Auth:    service.NewAuthService(store, tokens),
 		Users:   users,
@@ -61,6 +62,10 @@ func newTestApp(t *testing.T) *testApp {
 		KB:      service.NewKBService(store),
 		Drafts:  service.NewDraftService(store, queue),
 		Stats:   service.NewStatsService(store),
+
+		CORSOrigins:         []string{"http://localhost:3000"},
+		RateLimitPerMin:     10000, // tests send many requests from one IP
+		AuthRateLimitPerMin: 10000,
 	})
 	return &testApp{t: t, router: router, store: store, queue: queue}
 }

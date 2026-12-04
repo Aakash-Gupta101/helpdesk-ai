@@ -64,6 +64,9 @@ func Load() (Config, error) {
 	if len(cfg.JWTSecret) < 32 {
 		return Config{}, errors.New("JWT_SECRET is required and must be at least 32 characters")
 	}
+	if len(cfg.CORSAllowedOrigins) == 0 {
+		return Config{}, errors.New("CORS_ORIGINS must list at least one origin")
+	}
 	if cfg.TriageWorkers < 1 {
 		return Config{}, errors.New("TRIAGE_WORKERS must be at least 1")
 	}

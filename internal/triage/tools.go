@@ -34,18 +34,18 @@ type draft struct {
 // tools returns the four tools for one ticket. Two only read (the searches)
 // and two only write to the in-memory draft. No tool can send a message,
 // change a ticket or read another customer's data.
-func (t *Triager) tools(ticketID uint, d *draft) []ai.ToolSpec {
+func (t *Triager) tools(ticket *model.Ticket, d *draft) []ai.ToolSpec {
 	return []ai.ToolSpec{
 		ai.NewTool("search_similar_tickets",
 			"Find resolved tickets like this one, with the staff reply.",
 			queryParams("2 to 4 keywords"),
 			func(ctx context.Context, args json.RawMessage) (string, error) {
-				query, err := parseQuery(args)
+				query, err := parseQuery(args, ticket.Subject)
 				if err != nil {
 					return "", err
 				}
 				d.searchStep = ai.StepFromContext(ctx)
-				found, err := t.search.SearchSimilar(ctx, ticketID, query, similarLimit)
+				found, err := t.search.SearchSimilar(ctx, ticket.ID, query, similarLimit)
 				if err != nil {
 					return "", errors.New("search failed, continue without similar tickets")
 				}
@@ -65,7 +65,7 @@ func (t *Triager) tools(ticketID uint, d *draft) []ai.ToolSpec {
 			"Find knowledge base articles. Base the reply on them.",
 			queryParams("2 to 4 keywords"),
 			func(ctx context.Context, args json.RawMessage) (string, error) {
-				query, err := parseQuery(args)
+				query, err := parseQuery(args, ticket.Subject)
 				if err != nil {
 					return "", err
 				}
@@ -132,7 +132,7 @@ func (t *Triager) tools(ticketID uint, d *draft) []ai.ToolSpec {
 					return "", errors.New("draft_reply was already called; do not call it again")
 				}
 				if d.searchStep == 0 || d.searchStep >= ai.StepFromContext(ctx) {
-					return "", errors.New("search first: call search_kb or search_similar_tickets, read the results, then call draft_reply")
+					return "", errors.New("not saved: read the search results first, then call draft_reply again in your next turn")
 				}
 				var in struct {
 					Reply string `json:"reply"`
@@ -149,6 +149,19 @@ func (t *Triager) tools(ticketID uint, d *draft) []ai.ToolSpec {
 	}
 }
 
+// reminder tells the model which required step it skipped, if any.
+func (d *draft) reminder() string {
+	switch {
+	case d.searchStep == 0:
+		return "You have not searched yet. Call search_kb and search_similar_tickets with 2 to 4 keywords."
+	case !d.triaged:
+		return "You have not called set_triage yet. Call it now with a category and a priority."
+	case !d.drafted:
+		return "You have not called draft_reply yet. Use the search results above and call draft_reply now."
+	}
+	return ""
+}
+
 func queryParams(description string) map[string]any {
 	return map[string]any{
 		"type": "object",
@@ -159,17 +172,22 @@ func queryParams(description string) map[string]any {
 	}
 }
 
-func parseQuery(args json.RawMessage) (string, error) {
+// parseQuery reads the search words. Small models sometimes send an empty
+// query; then the ticket subject is used, so the search still finds something.
+func parseQuery(args json.RawMessage, fallback string) (string, error) {
 	var in struct {
 		Query string `json:"query"`
 	}
 	if err := json.Unmarshal(args, &in); err != nil {
 		return "", fmt.Errorf("arguments must be a JSON object: %v", err)
 	}
-	if in.Query = strings.TrimSpace(in.Query); in.Query == "" {
-		return "", errors.New("query must not be empty")
+	if in.Query = strings.TrimSpace(in.Query); in.Query != "" {
+		return in.Query, nil
 	}
-	return in.Query, nil
+	if fallback = strings.TrimSpace(fallback); fallback != "" {
+		return fallback, nil
+	}
+	return "", errors.New("query must not be empty")
 }
 
 func shorten(s string) string {

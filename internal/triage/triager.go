@@ -52,7 +52,11 @@ func (t *Triager) Run(ctx context.Context, ticket *model.Ticket) (Result, error)
 	d := &draft{}
 	agent := ai.NewAgent(t.llm, MaxSteps, t.log.With(zap.Uint("ticket_id", ticket.ID)))
 
-	out, err := agent.Run(ctx, buildMessages(ticket), t.tools(ticket.ID, d))
+	out, err := agent.Run(ctx, buildMessages(ticket), t.tools(ticket, d), ai.Goal{
+		Remind:      d.reminder,
+		Done:        func() bool { return d.triaged && d.drafted },
+		FinalPrompt: "Triage and draft are saved. Now answer with one sentence that summarises the ticket.",
+	})
 	if err != nil {
 		return Result{Steps: out.Steps}, err
 	}
@@ -63,7 +67,7 @@ func (t *Triager) Run(ctx context.Context, ticket *model.Ticket) (Result, error)
 		Category: d.category,
 		Priority: d.priority,
 		Reply:    d.reply,
-		Summary:  strings.TrimSpace(out.Answer),
+		Summary:  cleanSummary(out.Answer),
 		Steps:    out.Steps,
 	}, nil
 }
@@ -79,4 +83,14 @@ func (s StoreSearcher) SearchSimilar(ctx context.Context, excludeID uint, query 
 
 func (s StoreSearcher) SearchKB(ctx context.Context, query string, limit int) ([]model.KBArticle, error) {
 	return s.Store.KB.Search(ctx, query, limit)
+}
+
+// cleanSummary drops a lead-in line such as "Here is the summary:" that
+// small models like to add before the actual sentence.
+func cleanSummary(answer string) string {
+	answer = strings.TrimSpace(answer)
+	if intro, rest, found := strings.Cut(answer, "\n"); found && strings.HasSuffix(strings.TrimSpace(intro), ":") {
+		return strings.TrimSpace(rest)
+	}
+	return answer
 }

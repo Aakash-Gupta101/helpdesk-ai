@@ -32,15 +32,6 @@ func ActorFrom(c *gin.Context) model.Actor {
 	return a
 }
 
-// WithLogger puts the base logger on every request.
-// RequestID later replaces it with one that also carries the request ID.
-func WithLogger(log *zap.Logger) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		c.Set(loggerKey, log)
-		c.Next()
-	}
-}
-
 // LoggerFrom returns the request's logger, or a no-op logger if none is set.
 func LoggerFrom(c *gin.Context) *zap.Logger {
 	if v, ok := c.Get(loggerKey); ok {

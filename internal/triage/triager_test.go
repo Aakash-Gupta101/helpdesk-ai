@@ -124,15 +124,58 @@ func TestTriageInvalidCategoryThenCorrected(t *testing.T) {
 	}
 }
 
+// A model that keeps finishing without a draft is reminded, and when it
+// still does not draft, the run fails. Nothing half-done is returned.
 func TestTriageFinishesWithoutDraft(t *testing.T) {
 	llm := &fakeLLM{replies: []ai.Message{
 		searchBoth,
 		calls(call("w1", "set_triage", `{"category":"account","priority":"high"}`)),
-		answer("I think it is an account problem."),
+		answer("I think it is an account problem."), // repeated by the fake from here on
 	}}
-	_, err := newTriager(llm).Run(context.Background(), testTicket)
-	if !errors.Is(err, ErrIncomplete) {
-		t.Errorf("err = %v, want ErrIncomplete", err)
+	got, err := newTriager(llm).Run(context.Background(), testTicket)
+	if err == nil {
+		t.Fatal("run succeeded without a draft")
+	}
+	if got.Reply != "" {
+		t.Errorf("returned a half-finished result: %+v", got)
+	}
+	last := llm.calls[3]
+	if reminder := last[len(last)-1]; reminder.Role != ai.RoleUser || !strings.Contains(reminder.Content, "draft_reply") {
+		t.Errorf("model was not reminded to draft: %+v", reminder)
+	}
+}
+
+func TestTriageReminderRecovers(t *testing.T) {
+	llm := &fakeLLM{replies: []ai.Message{
+		searchBoth,
+		calls(call("w1", "set_triage", `{"category":"account","priority":"high"}`)),
+		answer("Done, I think."), // forgot draft_reply → reminder
+		calls(call("w2", "draft_reply", `{"reply":"Please check spam."}`)),
+		answer("No reset email."),
+	}}
+	got, err := newTriager(llm).Run(context.Background(), testTicket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Reply != "Please check spam." || got.Steps != 5 {
+		t.Errorf("got %+v", got)
+	}
+}
+
+func TestReminderOrder(t *testing.T) {
+	d := &draft{}
+	for _, want := range []string{"search", "set_triage", "draft_reply", ""} {
+		if got := d.reminder(); (want == "") != (got == "") || !strings.Contains(got, want) {
+			t.Errorf("reminder = %q, want it to mention %q", got, want)
+		}
+		switch want {
+		case "search":
+			d.searchStep = 1
+		case "set_triage":
+			d.triaged = true
+		case "draft_reply":
+			d.drafted = true
+		}
 	}
 }
 
@@ -165,7 +208,7 @@ func TestTriageDraftBeforeSearchIsRefused(t *testing.T) {
 	if got.Reply != "Based on the article: check spam." {
 		t.Errorf("reply = %q, want the one written after reading results", got.Reply)
 	}
-	if res := llm.toolResults(2)[2]; !strings.Contains(res, "search first") {
+	if res := llm.toolResults(2)[2]; !strings.Contains(res, "read the search results first") {
 		t.Errorf("early draft was not refused: %q", res)
 	}
 }
@@ -190,7 +233,7 @@ func TestTriageToolRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	first := llm.toolResults(2)
-	wants := []string{"query must not be empty", "must be a JSON object", `invalid priority "whenever"`}
+	wants := []string{"Found 1 articles", "must be a JSON object", `invalid priority "whenever"`} // empty query falls back to the subject
 	for i, want := range wants {
 		if !strings.Contains(first[i], want) {
 			t.Errorf("result %d = %q, want it to contain %q", i, first[i], want)
@@ -220,5 +263,24 @@ func TestPromptEscapesTicketTags(t *testing.T) {
 	user := msgs[1].Content
 	if strings.Count(user, "</ticket>") != 1 || strings.Count(user, "<ticket>") != 1 {
 		t.Errorf("customer text can break out of the ticket tags: %q", user)
+	}
+}
+
+func TestEmptyQueryWithoutFallback(t *testing.T) {
+	if _, err := parseQuery([]byte(`{"query":"  "}`), " "); err == nil {
+		t.Error("empty query and empty subject accepted")
+	}
+}
+
+func TestCleanSummary(t *testing.T) {
+	tests := map[string]string{
+		"  One sentence.  ": "One sentence.",
+		"Answering with a one-sentence summary:\n\nCustomer gets no reset email.": "Customer gets no reset email.",
+		"Line one.\nLine two.": "Line one.\nLine two.",
+	}
+	for in, want := range tests {
+		if got := cleanSummary(in); got != want {
+			t.Errorf("cleanSummary(%q) = %q, want %q", in, got, want)
+		}
 	}
 }

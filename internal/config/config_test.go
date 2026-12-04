@@ -49,6 +49,7 @@ func TestLoadErrors(t *testing.T) {
 		{"short jwt secret", map[string]string{"DATABASE_URL": "postgres://x", "JWT_SECRET": "short"}},
 		{"workers not a number", map[string]string{"DATABASE_URL": "postgres://x", "JWT_SECRET": secret, "TRIAGE_WORKERS": "two"}},
 		{"zero workers", map[string]string{"DATABASE_URL": "postgres://x", "JWT_SECRET": secret, "TRIAGE_WORKERS": "0"}},
+		{"no cors origins", map[string]string{"DATABASE_URL": "postgres://x", "JWT_SECRET": secret, "CORS_ORIGINS": " , "}},
 		{"bad timeout", map[string]string{"DATABASE_URL": "postgres://x", "JWT_SECRET": secret, "TRIAGE_TIMEOUT": "soon"}},
 	}
 	for _, tt := range tests {
