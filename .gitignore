@@ -1,0 +1,10 @@
+# Built binaries
+/api
+/seed
+/triage
+
+# Test coverage output
+*.out
+
+# Secrets: real values live only on your machine
+.env
