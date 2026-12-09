@@ -997,7 +997,7 @@
           ]
         },
         {
-          "name": "Staff approves (optional edited reply)",
+          "name": "Staff approves (AI reply as-is)",
           "request": {
             "method": "POST",
             "header": [
@@ -1032,8 +1032,9 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"reply\": \"Sorry about this. Please check your spam folder and request one new link.\"\n}"
-            }
+              "raw": "{}"
+            },
+            "description": "Sends the AI draft reply unchanged. To edit it first, send {\"reply\": \"your edited text\"} instead."
           },
           "event": [
             {
