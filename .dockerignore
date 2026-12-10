@@ -1,0 +1,10 @@
+# Secrets must never enter the image.
+.env
+# Not needed to build, and would bust the build cache.
+.git
+*.out
+/api
+/seed
+/triage
+*.md
+!README.md
